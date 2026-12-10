@@ -1,0 +1,7 @@
+.bob/
+*.bak
+*-plan.md
+*.docx
+__pycache__/
+.venv/
+.DS_Store
