@@ -73,20 +73,10 @@ METRICS = {
     "temp": {"label": "温度", "unit": "℃", "dir": "max", "col": "temperature_c", "limit_key": "temp_max_c"},
 }
 
-# 内蔵の既定マスター（架空）。基準値が無いポンプには DEFAULT_LIMIT を使う
+# マスターは既定では持たない（アップロードは任意）。
+# 台帳が未登録の間は汎用ポンプIDで生成し、基準値が未登録のポンプには共通の DEFAULT_LIMIT を使う
 DEFAULT_LIMIT = {"flow_min_lpm": 110.0, "pressure_min_kpa": 240.0, "temp_max_c": 38.0}
-DEFAULT_PUMPS = {
-    "P-A01": {"name": "給水ポンプA", "location": "第1工場 ボイラー室", "model": "XP-100"},
-    "P-A02": {"name": "給水ポンプB", "location": "第1工場 ボイラー室", "model": "XP-100"},
-    "P-B01": {"name": "冷却水ポンプ", "location": "第2工場 屋上", "model": "CW-200"},
-    "P-C01": {"name": "排水ポンプ", "location": "地下ピット", "model": "DR-50"},
-}
-DEFAULT_LIMITS = {
-    "P-A01": dict(DEFAULT_LIMIT),
-    "P-A02": dict(DEFAULT_LIMIT),
-    "P-B01": {"flow_min_lpm": 150.0, "pressure_min_kpa": 180.0, "temp_max_c": 40.0},
-    "P-C01": {"flow_min_lpm": 60.0, "pressure_min_kpa": 120.0, "temp_max_c": 45.0},
-}
+GENERIC_PUMP_IDS = ["P-01", "P-02", "P-03", "P-04"]
 
 logging.basicConfig(
     level=logging.INFO,
@@ -197,8 +187,8 @@ class Master:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._pumps = dict(DEFAULT_PUMPS)
-        self._limits = dict(DEFAULT_LIMITS)
+        self._pumps = {}
+        self._limits = {}
 
     def snapshot(self):
         with self._lock:
@@ -335,7 +325,7 @@ STORE = Store()
 def generate_once(ts, with_fault=True):
     """1周期分の生成。一定確率で障害を注入し、そうでなければ履歴に追加する。"""
     pumps, limits = MASTER.snapshot()
-    pump_id = random.choice(list(pumps))
+    pump_id = random.choice(list(pumps) or GENERIC_PUMP_IDS)
     rec = make_record(pump_id, limits_for(limits, pump_id), ts, STORE.next_seq(), random.random() < FAIL_RATE)
     if with_fault and random.random() < FAULT_RATE:
         kind, col, bad = corrupt(rec)
@@ -447,14 +437,19 @@ def fail_detail(r):
 
 
 def pump_label(pumps, pump_id):
+    """台帳が未登録（空）の間はIDだけ表示する。台帳があるのに無いIDは注記を付ける。"""
     p = pumps.get(pump_id)
-    return "%s (%s)" % (p["name"], pump_id) if p else "%s（台帳に未登録）" % pump_id
+    if p:
+        return "%s (%s)" % (p["name"], pump_id)
+    return "%s（台帳に未登録）" % pump_id if pumps else pump_id
 
 
 def render_master(pumps, limits):
     """マスターデータ（台帳＋基準値）の表とアップロード欄。アップロード操作の部品はapp.jsが生成する。"""
     body = []
-    for pid, p in pumps.items():
+    # 台帳があれば台帳のポンプ、無ければ基準値だけが登録されたポンプを表示する
+    for pid in (pumps or limits):
+        p = pumps.get(pid, {"name": "-", "location": "-", "model": "-"})
         lim = limits_for(limits, pid)
         body.append(
             '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td>'
@@ -464,18 +459,29 @@ def render_master(pumps, limits):
                 lim["flow_min_lpm"], lim["pressure_min_kpa"], lim["temp_max_c"],
             )
         )
+    if body:
+        table = (
+            '<div class="table-wrap"><table class="master-table">'
+            '<thead><tr><th>ポンプID</th><th>名称</th><th>設置場所</th><th>型式</th>'
+            '<th class="num">流量下限(L/min)</th><th class="num">圧力下限(kPa)</th><th class="num">温度上限(℃)</th></tr></thead>'
+            '<tbody>%s</tbody></table></div>' % "\n".join(body)
+        )
+    else:
+        table = (
+            '<p class="empty-master">未登録（任意です）。CSVをアップロードするまでは、汎用ポンプ（%s）を'
+            '共通の基準値（流量 %.0f / 圧力 %.0f / 温度 %.0f）で生成します。</p>'
+            % (esc(", ".join(GENERIC_PUMP_IDS)), DEFAULT_LIMIT["flow_min_lpm"],
+               DEFAULT_LIMIT["pressure_min_kpa"], DEFAULT_LIMIT["temp_max_c"])
+        )
     return (
         '<details id="master-section" class="master">'
         '<summary>マスターデータ（ポンプ台帳・基準値）</summary>'
         '<p class="hint">開いている間は自動更新を一時停止します。CSVはUTF-8で保存してください。'
         '台帳: <a href="/master/pumps.csv" download>pump_master.csv</a> / '
-        '基準値: <a href="/master/limits.csv" download>pump_thresholds.csv</a>（現在の内容。編集してアップロードできます）</p>'
-        '<div class="table-wrap"><table class="master-table">'
-        '<thead><tr><th>ポンプID</th><th>名称</th><th>設置場所</th><th>型式</th>'
-        '<th class="num">流量下限(L/min)</th><th class="num">圧力下限(kPa)</th><th class="num">温度上限(℃)</th></tr></thead>'
-        '<tbody>%s</tbody></table></div>'
-        '<div id="master-upload"></div>'
-        '</details>' % "\n".join(body)
+        '基準値: <a href="/master/limits.csv" download>pump_thresholds.csv</a>'
+        '（現在の内容。未登録のときは見出しだけの雛形になります）</p>'
+        '%s<div id="master-upload"></div>'
+        '</details>' % table
     )
 
 
