@@ -17,6 +17,8 @@ IBM Bob ハンズオン用の小規模Webアプリです。ポンプ試験の**�
 | `server.py` | HTTPサーバー、ランダム生成スレッド、障害注入、マスター管理・アップロード、HTML生成、エラーログ |
 | `style.css` | 表示スタイル（Bob風デザイン、ライト/ダーク、レスポンシブ） |
 | `app.js` | 画面の操作機能（絞り込み・ソート・グラフ・自動更新・テーマ切替・マスターのアップロード） |
+| `data/sample_pump_master.csv` | アップロード用のサンプル・ポンプ台帳（4台）。画面から取り込んで試せる（自動では読み込まれない） |
+| `data/sample_pump_thresholds.csv` | アップロード用のサンプル基準値（4台分） |
 | `data/uploaded_pump_master.csv` | アップロードしたポンプ台帳（実行時に作成。アップロードは任意で、無ければマスターなしで動作） |
 | `data/uploaded_pump_thresholds.csv` | アップロードした基準値（同上） |
 
@@ -82,6 +84,8 @@ P-A01,給水ポンプA,第1工場 ボイラー室,XP-100
 pump_id,flow_min_lpm,pressure_min_kpa,temp_max_c
 P-A01,110,240,38
 ```
+
+サンプルは [`data/sample_pump_master.csv`](data/sample_pump_master.csv) と [`data/sample_pump_thresholds.csv`](data/sample_pump_thresholds.csv) にあります。画面下部の「マスターデータ」から、台帳と基準値をそれぞれアップロードしてください（サーバー起動時に自動では読み込まれません）。
 
 - `pump_id` は英数字・ハイフン・アンダースコアの20文字以内、重複不可。最大20行、64KBまで
 - 基準値は 0 より大きく 100000 以下の数値

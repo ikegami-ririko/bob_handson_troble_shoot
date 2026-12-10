@@ -1,0 +1,5 @@
+pump_id,flow_min_lpm,pressure_min_kpa,temp_max_c
+P-A01,110,240,38
+P-A02,110,240,38
+P-B01,150,180,40
+P-C01,60,120,45

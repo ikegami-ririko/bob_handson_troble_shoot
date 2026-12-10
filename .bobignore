@@ -1,0 +1,10 @@
+# Bob のファイルツールから除外する（.gitignore と同じ書式）
+# 設計書・計画書・アップロード済みマスターなど、作業対象でないものを除外する
+*.docx
+*-plan.md
+*.bak
+__pycache__/
+.venv/
+.DS_Store
+data/uploaded_*.csv
+data/*.tmp
