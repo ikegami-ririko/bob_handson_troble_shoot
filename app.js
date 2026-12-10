@@ -208,9 +208,12 @@
       var info = limits[current];
       keys.forEach(function (k) { tabBtns[k].setAttribute("aria-pressed", String(k === current)); });
 
+      /* 基準値はレコードごと（ポンプ別）。全点で同じ値なら単一の基準線として扱う */
+      var lims = points.map(function (p) { return p.limits[current]; });
+      var uniform = lims.every(function (v) { return v === lims[0]; });
       var vals = points.map(function (p) { return p[current]; });
-      var lo = Math.min.apply(null, vals.concat([info.limit]));
-      var hi = Math.max.apply(null, vals.concat([info.limit]));
+      var lo = Math.min.apply(null, vals.concat(lims));
+      var hi = Math.max.apply(null, vals.concat(lims));
       var pad = (hi - lo) * 0.12 || 1;
       lo -= pad; hi += pad;
 
@@ -220,7 +223,7 @@
 
       var svg = svgEl("svg", {
         "class": "trend-svg", viewBox: "0 0 " + W + " " + H, role: "img",
-        "aria-label": info.label + "の推移（" + info.unit + "）。基準値 " + info.limit
+        "aria-label": info.label + "の推移（" + info.unit + "）。基準値は" + (uniform ? String(lims[0]) : "ポンプごとに異なります")
       });
 
       /* 横グリッドと目盛 */
@@ -232,17 +235,24 @@
         svg.appendChild(gt);
       }
 
-      /* 基準線 */
-      svg.appendChild(svgEl("line", {
-        "class": "limit", x1: M.l, x2: W - M.r, y1: y(info.limit), y2: y(info.limit)
-      }));
+      /* 基準線（ポンプ別に値が違う場合は点ごとの階段状） */
+      if (uniform) {
+        svg.appendChild(svgEl("line", {
+          "class": "limit", x1: M.l, x2: W - M.r, y1: y(lims[0]), y2: y(lims[0])
+        }));
+      } else {
+        var ld = lims.map(function (v, i) { return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); }).join(" ");
+        svg.appendChild(svgEl("path", { "class": "limit limit-step", d: ld }));
+      }
       /* 折れ線 */
       var d = points.map(function (p, i) { return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p[current]).toFixed(1); }).join(" ");
       svg.appendChild(svgEl("path", { "class": "line", d: d }));
 
       /* 基準値ラベルは折れ線より手前に描き、縁取りで線と重なっても読めるようにする */
-      var lt = svgEl("text", { "class": "limit-label", x: M.l + 6, y: y(info.limit) - 6, "text-anchor": "start" });
-      lt.textContent = "基準 " + (info.dir === "min" ? "≧ " : "≦ ") + info.limit + " " + info.unit;
+      var lt = svgEl("text", { "class": "limit-label", x: M.l + 6, y: y(lims[0]) - 6, "text-anchor": "start" });
+      lt.textContent = uniform
+        ? "基準 " + (info.dir === "min" ? "≧ " : "≦ ") + lims[0] + " " + info.unit
+        : "基準（ポンプ別）" + (info.dir === "min" ? "≧" : "≦");
       svg.appendChild(lt);
 
       /* X軸ラベル（試験ID）と点 */
@@ -258,10 +268,11 @@
           ? svgEl("rect", { "class": "pt fail", x: cx - 6, y: cy - 6, width: 12, height: 12, transform: "rotate(45 " + cx + " " + cy + ")" })
           : svgEl("circle", { "class": "pt pass", cx: cx, cy: cy, r: 5 });
         mark.setAttribute("tabindex", "0");
-        mark.setAttribute("aria-label", p.id + " " + p[current].toFixed(1) + " " + info.unit + " " + p.status);
+        mark.setAttribute("aria-label", p.id + " " + p.pump + " " + p[current].toFixed(1) + " " + info.unit + " " + p.status);
         function show() {
           tip.hidden = false;
-          tip.textContent = p.id + "：" + p[current].toFixed(1) + " " + info.unit + "（" + p.status + "）\n" + p.ts;
+          tip.textContent = p.id + " [" + p.pump + "]：" + p[current].toFixed(1) + " " + info.unit + "（" + p.status + "）\n基準 " +
+            (info.dir === "min" ? "≧ " : "≦ ") + p.limits[current] + "\n" + p.ts;
           tip.style.left = (cx / W * 100) + "%";
           tip.style.top = (cy / H * 100) + "%";
         }
@@ -276,10 +287,68 @@
       stage.appendChild(svg);
       stage.appendChild(tip);
       tip.hidden = true;
-      legend.textContent = "● PASS　◆ FAIL　点線＝基準値（表示専用の目安。判定はCSVのstatusに従います）";
+      legend.textContent = "● PASS　◆ FAIL　点線＝その試験の基準値（ポンプ別基準値マスターに基づく判定）";
     }
 
     draw();
+  }
+
+  /* ---- マスターデータのCSVアップロード（台帳・基準値） ---- */
+  function initMasterUpload() {
+    var host = document.getElementById("master-upload");
+    if (!host) { return; }
+    var kinds = [
+      { path: "/upload/pumps", label: "ポンプ台帳CSV", cols: "pump_id, name, location, model" },
+      { path: "/upload/limits", label: "基準値CSV", cols: "pump_id, flow_min_lpm, pressure_min_kpa, temp_max_c" }
+    ];
+    kinds.forEach(function (k) {
+      var box = document.createElement("div");
+      box.className = "upload-box";
+      var title = document.createElement("label");
+      title.className = "upload-title";
+      title.textContent = k.label + "（列: " + k.cols + "）";
+      var input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".csv,text/csv";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "button";
+      btn.textContent = "アップロード";
+      var msg = document.createElement("p");
+      msg.className = "upload-msg";
+      msg.setAttribute("role", "status");
+      title.appendChild(input);
+      box.appendChild(title);
+      box.appendChild(btn);
+      box.appendChild(msg);
+      host.appendChild(box);
+
+      function show(ok, text) {
+        msg.textContent = text;
+        msg.className = "upload-msg " + (ok ? "ok" : "ng");
+      }
+      btn.addEventListener("click", function () {
+        var file = input.files && input.files[0];
+        if (!file) { show(false, "ファイルを選択してください。"); return; }
+        btn.disabled = true;
+        show(true, "送信中…");
+        file.text().then(function (body) {
+          return fetch(k.path, {
+            method: "POST",
+            headers: { "Content-Type": "text/csv; charset=utf-8", "X-Requested-With": "pump-app" },
+            body: body
+          });
+        }).then(function (res) {
+          return res.json().then(function (j) { return { ok: res.ok && j.ok, message: j.message }; });
+        }).then(function (r) {
+          show(r.ok, r.message);
+          /* 成功したら反映のため少し待って再読込（マスター表・以降の判定が更新される） */
+          if (r.ok) { window.setTimeout(function () { window.location.reload(); }, 800); }
+        }).catch(function () {
+          show(false, "アップロードに失敗しました。");
+        }).then(function () { btn.disabled = false; });
+      });
+    });
   }
 
   /* ---- テーマ切替・自動更新（設定はlocalStorageに保存） ---- */
@@ -323,21 +392,27 @@
     var sel = document.createElement("select");
     sel.className = "auto-select";
     sel.setAttribute("aria-label", "自動更新の間隔");
-    [["0", "自動更新: オフ"], ["5", "5秒ごと"], ["10", "10秒ごと"], ["30", "30秒ごと"]].forEach(function (o) {
+    [["0", "自動更新: オフ"], ["3", "3秒ごと"], ["5", "5秒ごと"], ["10", "10秒ごと"], ["30", "30秒ごと"]].forEach(function (o) {
       var op = document.createElement("option");
       op.value = o[0];
       op.textContent = o[1];
       sel.appendChild(op);
     });
+    /* 初回（未設定）は、ランダム生成の変化が見えるよう3秒ごとを既定にする */
     var saved = load("pump-refresh");
-    sel.value = ["0", "5", "10", "30"].indexOf(saved) !== -1 ? saved : "0";
+    sel.value = ["0", "3", "5", "10", "30"].indexOf(saved) !== -1 ? saved : "3";
 
     var timer = null;
     function schedule() {
       if (timer) { window.clearTimeout(timer); timer = null; }
       var sec = parseInt(sel.value, 10);
+      /* マスター欄を開いている間は、入力中に画面が消えないよう自動更新しない */
+      var master = document.getElementById("master-section");
+      if (master && master.open) { return; }
       if (sec > 0) { timer = window.setTimeout(function () { window.location.reload(); }, sec * 1000); }
     }
+    var masterEl = document.getElementById("master-section");
+    if (masterEl) { masterEl.addEventListener("toggle", schedule); }
     sel.addEventListener("change", function () { save("pump-refresh", sel.value); schedule(); });
 
     tools.insertBefore(sel, refreshBtn);
@@ -350,5 +425,6 @@
     initHeaderTools();
     initTable();
     initTrend();
+    initMasterUpload();
   });
 })();
