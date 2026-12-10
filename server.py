@@ -1,7 +1,8 @@
 """ポンプ試験データ表示Webアプリ（教育用モック）
 
 起動: python server.py  ->  http://127.0.0.1:8000/
-標準ライブラリのみ使用。127.0.0.1 のみにバインドする。
+標準ライブラリのみ使用。既定で 0.0.0.0 にバインドする（環境変数 HOST / PORT で変更可）。
+Render等では PORT 環境変数で指定されたポートを使う。
 """
 import csv
 import datetime
@@ -9,11 +10,12 @@ import html
 import io
 import json
 import logging
+import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-HOST = "127.0.0.1"
-PORT = 8000
+HOST = os.environ.get("HOST", "0.0.0.0")
+PORT = int(os.environ.get("PORT", "8000"))
 BASE_DIR = Path(__file__).resolve().parent
 CSV_PATH = BASE_DIR / "data" / "pump_tests.csv"
 CSS_PATH = BASE_DIR / "style.css"
@@ -328,7 +330,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     server = HTTPServer((HOST, PORT), Handler)
-    logger.info("起動しました: http://%s:%d/ (Ctrl+C で停止)", HOST, PORT)
+    logger.info("起動しました: http://%s:%d/ (Ctrl+C で停止)", "127.0.0.1" if HOST == "0.0.0.0" else HOST, PORT)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
